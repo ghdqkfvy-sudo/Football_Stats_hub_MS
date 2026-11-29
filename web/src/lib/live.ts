@@ -1,7 +1,28 @@
 import { useEffect, useState } from 'react';
 import type { LiveMatch } from '../types/feedTypes';
-import { FEED, fetchJson } from './feed';
+import { FEED, FEED_REMOTE, fetchJson } from './feed';
 import { tintOf } from '../config/crestTint';
+
+/**
+ * 오늘의 경기 파일 한 개 — 원본(data 브랜치)과 Pages 사본을 함께 받아 **더 새 것**을 쓴다(2026-11-29).
+ * 원본은 GitHub 캐시로 최대 5분 늦고, Pages 는 배포가 멈추면 몇 시간도 멈춘다(11-28).
+ * 둘 다 받으면 평소엔 Pages 의 즉시 반영을, Pages 가 멈추면 원본을 쓴다. 파일이 작아 두 번 받아도 괜찮다.
+ */
+export async function fetchLive(slug: string): Promise<LiveMatch | null> {
+  const urls = [FEED_REMOTE && `${FEED_REMOTE}/live-${slug}.json`, `${FEED}/live-${slug}.json`].filter(Boolean) as string[];
+  const got = await Promise.all(urls.map((u) => fetchJson(u, 6000).then((j) => j as LiveMatch).catch(() => null)));
+  return pickNewer(got);
+}
+
+/** updatedAt 이 더 늦은 쪽 — 없으면 있는 쪽 */
+export function pickNewer(list: (LiveMatch | null)[]): LiveMatch | null {
+  let best: LiveMatch | null = null;
+  for (const l of list) {
+    if (!l) continue;
+    if (!best || String(l.updatedAt ?? '') > String(best.updatedAt ?? '')) best = l;
+  }
+  return best;
+}
 
 /**
  * 오늘의 경기 파일(live-{slug}.json) — 경기 중 워크플로가 1분마다 고치고 5분마다 배포한다.
@@ -15,7 +36,7 @@ export function useLive(slug: string | null): LiveMatch | null {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
       let next: LiveMatch | null = null;
-      try { next = (await fetchJson(`${FEED}/live-${slug}.json`)) as LiveMatch; } catch { next = null; }
+      next = await fetchLive(slug);
       if (!alive) return;
       setLive((cur) => (next && next.slug === slug ? next : cur?.slug === slug ? cur : null));
       /* 경기 중 1분 · 킥오프 전 2분 · 그 밖에는 10분(켜 둔 채 다음 경기 날이 와도 탭이 생기게) */
@@ -40,7 +61,7 @@ export function useLives(slugs: readonly string[]): Record<string, LiveMatch> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const list = key ? key.split(',') : [];
     const tick = async () => {
-      const got = await Promise.all(list.map((s) => fetchJson(`${FEED}/live-${s}.json`).then((j) => j as LiveMatch).catch(() => null)));
+      const got = await Promise.all(list.map((s) => fetchLive(s)));
       if (!alive) return;
       const next: Record<string, LiveMatch> = {};
       got.forEach((l, i) => { if (l && l.slug === list[i]) next[list[i]] = l; });

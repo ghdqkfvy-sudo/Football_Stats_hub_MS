@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isTodayLive, onPitch } from '../live';
+import { isTodayLive, onPitch, pickNewer } from '../live';
 import type { LiveMatch } from '../../types/feedTypes';
 
 describe('오늘의 경기', () => {
@@ -46,5 +46,14 @@ describe('일정 위에 오늘의 경기 스코어', () => {
     const [x] = withLiveScore([m], { ...base, ours: 'home' } as LiveMatch, '361');
     expect([x.homeScore, x.awayScore]).toEqual([2, 1]);
     expect(withLiveScore([m], { ...base, phase: 'pre' } as LiveMatch, '361')[0]).toBe(m);
+  });
+});
+
+describe('pickNewer — 원본 · Pages 사본 중 새 것', () => {
+  const at = (updatedAt: string) => ({ slug: 'x', updatedAt }) as unknown as LiveMatch;
+  it('updatedAt 이 늦은 쪽, 하나만 있으면 그것', () => {
+    expect(pickNewer([at('2026-11-28T19:00:00Z'), at('2026-11-28T19:05:00Z')])?.updatedAt).toBe('2026-11-28T19:05:00Z');
+    expect(pickNewer([null, at('2026-11-28T19:00:00Z')])?.updatedAt).toBe('2026-11-28T19:00:00Z');
+    expect(pickNewer([null, null])).toBeNull();
   });
 });

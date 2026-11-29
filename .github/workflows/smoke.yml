@@ -23,17 +23,25 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      # 배포된 사이트의 데이터가 몇 분 전 것인지 — 수집·배포는 성공인데 사이트 데이터가 낡는 경우를 잡는다
-      # (화면 스모크는 화면이 그려지는지만 본다). 90분 넘게 낡았으면 실패 → 저장소 주인에게 메일
-      - name: 배포된 데이터 신선도
+      # 앱이 읽는 데이터가 몇 분 전 것인지(2026-11-27 · 11-29 개정).
+      # 앱은 data 브랜치 원본(raw.githubusercontent.com)을 먼저 읽고, 안 되면 Pages 사본(/data)으로 떨어진다(lib/feed.ts).
+      #  · 원본이 90분 넘게 낡았으면 실패 — 수집이 멈춘 것(저장소 주인에게 메일)
+      #  · Pages 사본이 낡았으면 경고만 — 배포가 멈춘 것(11-28 처럼). 앱은 원본을 쓰니 화면은 멀쩡하다
+      - name: 데이터 신선도 (원본 · Pages 사본)
         run: |
-          base=https://ghdqkfvy-sudo.github.io/Football_Stats_hub_MS/data
+          raw=https://raw.githubusercontent.com/${{ github.repository }}/data/web/public/data
+          site=https://ghdqkfvy-sudo.github.io/Football_Stats_hub_MS/data
+          age_of() {
+            at=$(curl -fsS -H 'Cache-Control: no-cache' "$1?t=$(date +%s)" | grep -oE '"(generatedAt|fetchedAt)":"[^"]+"' | tail -1 | cut -d'"' -f4)
+            [ -n "$at" ] || { echo 99999; return; }
+            echo $(( ( $(date -u +%s) - $(date -u -d "$at" +%s) ) / 60 ))
+          }
           for f in meta.json schedule-tottenham.json koreans.json; do
-            at=$(curl -fsS -H 'Cache-Control: no-cache' "$base/$f?t=$(date +%s)" | grep -oE '"(generatedAt|fetchedAt)":"[^"]+"' | tail -1 | cut -d'"' -f4)
-            age=$(( ( $(date -u +%s) - $(date -u -d "$at" +%s) ) / 60 ))
-            echo "$f  $at  (${age}분 전)"
-            echo "- $f: $at (${age}분 전)" >> "$GITHUB_STEP_SUMMARY"
-            if [ "$age" -gt 90 ]; then echo "::error::$f 가 ${age}분 전 데이터"; stale=1; fi
+            a=$(age_of "$raw/$f"); b=$(age_of "$site/$f")
+            echo "$f  원본 ${a}분 전 · Pages ${b}분 전"
+            echo "- $f: 원본 ${a}분 전 · Pages ${b}분 전" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$a" -gt 90 ]; then echo "::error::원본 $f 가 ${a}분 전 데이터 — 수집이 멈췄다"; stale=1; fi
+            if [ "$b" -gt 90 ]; then echo "::warning::Pages 사본 $f 가 ${b}분 전 데이터 — 배포가 멈췄다(앱은 원본을 쓴다)"; fi
           done
           [ -z "$stale" ]
       - uses: actions/setup-node@v4
