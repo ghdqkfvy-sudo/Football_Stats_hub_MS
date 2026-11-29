@@ -23,6 +23,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      # 이번에 빌드한 데이터의 시각 — deploy 잡이 배포된 사이트가 정말 이 값으로 바뀌었는지 확인한다
+      data_at: ${{ steps.meta.outputs.at }}
     steps:
       - uses: actions/checkout@v4
 
@@ -35,6 +38,10 @@ jobs:
       # 수집한 JSON 은 main 이 아니라 data 브랜치에 있다(scripts/data-branch.sh) — 작업 폴더에 덮어 놓는다
       - name: 데이터 브랜치 받기
         run: scripts/data-branch.sh pull
+
+      - name: 데이터 시각
+        id: meta
+        run: echo "at=$(jq -r '.generatedAt // empty' web/public/data/meta.json)" >> "$GITHUB_OUTPUT"
 
       # 깨진 데이터가 배포로 넘어가지 않게 막는 마지막 관문.
       # 실패하면 배포가 멈추고 사이트는 직전의 멀쩡한 버전을 계속 보여 준다.
@@ -136,3 +143,29 @@ jobs:
         uses: actions/deploy-pages@v4
         with:
           timeout: 120000
+
+      # 배포가 "성공" 이어도 사이트가 정말 바뀌었는지 확인한다(2026-11-29).
+      # ⚠️ 11-28 18:41Z 부터 7시간 넘게 배포는 매번 "Reported success!" 인데 사이트 데이터는 18:41 에 멈춰 있었다.
+      # Pages 배포 ID 가 커밋 sha 라서, main 이 그대로인 채 데이터만 바뀌면 모든 배포가 **같은 ID** 를 쓴다.
+      # 그 ID 의 배포가 GitHub 쪽에서 꼬이면 새 배포도 그 상태("성공")만 돌려받고, 위의 "멈춘 배포 정리" 는
+      # 지금 sha 를 일부러 건너뛰어 아무도 풀지 않았다.
+      # 3분 안에 사이트가 이번 데이터(또는 더 새 것)로 바뀌지 않으면: 그 sha 의 배포를 취소해 다음 배포가
+      # 새로 시작하게 하고, 이 실행을 실패로 남긴다(메일 · 실행 목록에서 바로 보인다).
+      - name: 배포된 사이트 확인
+        env:
+          WANT: ${{ needs.build.outputs.data_at }}
+          SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          [ -n "$WANT" ] || { echo "빌드 데이터 시각 없음 — 건너뜀"; exit 0; }
+          for i in $(seq 1 12); do
+            got=$(curl -fsS -H 'Cache-Control: no-cache' "$SITE/data/meta.json?t=$(date +%s%N)" | jq -r '.generatedAt // empty' || true)
+            echo "사이트 ${got:-?} · 이번 빌드 $WANT"
+            # ISO 시각은 글자 순서 = 시간 순서. 더 새 배포가 먼저 올라간 경우도 통과
+            if [ -n "$got" ] && [[ ! "$got" < "$WANT" ]]; then echo "사이트 반영 확인"; exit 0; fi
+            sleep 15
+          done
+          echo "::error::배포는 성공이라는데 사이트 데이터가 ${got:-?} 그대로(이번 빌드 $WANT) — ${GITHUB_SHA:0:8} 배포를 취소해 다음 배포가 새로 시작하게 한다"
+          gh api -X POST "repos/$GH_REPO/pages/deployments/$GITHUB_SHA/cancel" || true
+          exit 1
