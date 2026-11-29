@@ -2087,3 +2087,7 @@ ESPN 표기(South Korea · Iran · United States)와 별칭으로 맞춘다. 못
 - 원본은 GitHub 캐시로 최대 5분 늦다(`max-age=300`, `?t=` 로도 안 풀림). 20분 주기 데이터에는 상관없고, 경기 중 오늘의 경기 파일(`lib/live.ts` `fetchLive`)만 원본과 Pages 사본을 함께 받아 `updatedAt` 이 늦은 쪽을 쓴다 — 평소엔 Pages 의 즉시 반영, Pages 가 멈추면 원본.
 - 확인: `VITE_GH_REPO` 로 빌드한 앱이 원본에서 4개 파일을 받아 최신(02:05Z) 데이터를 보였고, 원본을 막으면 Pages 사본으로 떨어졌다.
 - 스모크 신선도 점검: 원본이 90분 넘게 낡으면 실패(수집 멈춤), Pages 사본은 경고만(배포 멈춤 — 앱은 원본을 쓴다).
+
+### 2026-11-29 — Pages 배포 버전을 빌드마다 고유하게
+- 새 "배포된 사이트 확인" 이 바로 잡았다: 같은 sha(023ef63)의 **두 번째** 배포는 "성공" 인데 사이트가 첫 배포 데이터 그대로였고, 취소는 "finished" 400. 11-28 18:41Z 이후 GitHub Pages 는 끝난 배포와 같은 버전의 배포를 반영하지 않는다 — 데이터만 바뀐 배포는 main sha 가 같아 전부 버려졌다.
+- deploy 잡이 Pages 배포 API 를 직접 부르고 버전을 `sha-실행번호-시도` 로 준다(OIDC 토큰 + upload-pages-artifact 의 artifact_id). 실패하면 예전 deploy-pages 로 떨어진다. 사이트 확인 단계의 쓸모없는 취소는 뺐다.
