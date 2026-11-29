@@ -26,7 +26,6 @@ jobs:
     outputs:
       # 이번에 빌드한 데이터의 시각 — deploy 잡이 배포된 사이트가 정말 이 값으로 바뀌었는지 확인한다
       data_at: ${{ steps.meta.outputs.at }}
-      artifact_id: ${{ steps.artifact.outputs.artifact_id }}
     steps:
       - uses: actions/checkout@v4
 
@@ -74,8 +73,7 @@ jobs:
 
       - uses: actions/configure-pages@v5
 
-      - id: artifact
-        uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v3
         with:
           path: web/dist
 
@@ -117,50 +115,9 @@ jobs:
       # 정상 배포는 8초 남짓이다. GitHub 쪽에서 updating_pages 로 멈춘 배포를 기본값(10분)만큼 기다리면
       # 그동안 뒤 배포가 전부 취소 · 실패해 라이브 스코어가 10~20분씩 멈췄다(2026-11-04 챔스 경기 중 25건 취소 · 6건 실패).
       # 2분이면 접고 다음 배포에 자리를 넘긴다.
-      # Pages 배포 — **빌드마다 고유한 버전**으로 API 를 직접 부른다(2026-11-29).
-      # ⚠️ deploy-pages 는 배포 버전 = 커밋 sha 다. 11-28 18:41Z 이후 GitHub Pages 는 이미 끝난 배포와
-      # 같은 sha 의 배포를 "성공" 이라 답하고 **반영하지 않는다**(11-29 02:06Z 확인: 같은 sha 두 번째 배포 →
-      # 사이트 그대로, 취소는 "finished" 400). 데이터만 바뀐 배포는 main sha 가 같아 전부 버려졌다.
-      # 버전을 "sha-실행번호-시도" 로 주면 매번 새 배포가 된다. 실패하면 아래 deploy-pages 로 떨어진다.
-      - id: direct
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
-        run: |
-          [ -n "$ARTIFACT_ID" ] || { echo "artifact_id 없음"; exit 1; }
-          ver="${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          oidc=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -r '.value')
-          [ -n "$oidc" ] && [ "$oidc" != null ] || { echo "OIDC 토큰 없음"; exit 1; }
-          body=$(jq -nc --argjson a "$ARTIFACT_ID" --arg v "$ver" --arg o "$oidc" '{artifact_id:$a, pages_build_version:$v, oidc_token:$o}')
-          # 실패 이유를 보이게 — 응답 본문(토큰은 들어 있지 않다)과 상태 코드를 남긴다
-          code=$(curl -sS -o /tmp/resp.json -w '%{http_code}' -X POST \
-            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
-            "https://api.github.com/repos/$GH_REPO/pages/deployments" -d "$body")
-          echo "POST pages/deployments → HTTP $code"; jq -c 'del(.oidc_token)' /tmp/resp.json || cat /tmp/resp.json
-          did=$(jq -r '.id // empty' /tmp/resp.json)
-          [ -n "$did" ] || { echo "배포를 만들지 못함"; exit 1; }
-          echo "배포 만듦: $did (버전 $ver)"
-          for i in $(seq 1 24); do
-            st=$(gh api "repos/$GH_REPO/pages/deployments/$did" --jq '.status' 2>/dev/null || true)
-            echo "상태: ${st:-?}"
-            case "$st" in
-              succeed) exit 0 ;;
-              deployment_failed|deployment_content_failed|deployment_cancelled|deployment_attempt_error|deployment_lost) exit 1 ;;
-            esac
-            sleep 5
-          done
-          echo "2분 안에 끝나지 않음 — 취소"; gh api -X POST "repos/$GH_REPO/pages/deployments/$did/cancel" || true
-          exit 1
-
       - id: deployment
-        if: steps.direct.outcome == 'failure'
         continue-on-error: true
         uses: actions/deploy-pages@v4
-        # deploy-pages 는 배포 버전을 GITHUB_SHA 에서 읽는다 — 실행마다 다른 값을 넘겨 같은 sha 재배포가 버려지지 않게
-        env:
-          GITHUB_SHA: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
         with:
           timeout: 120000
 
@@ -184,18 +141,15 @@ jobs:
       - id: deployment2
         if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
-        env:
-          GITHUB_SHA: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-r
         with:
           timeout: 120000
 
       # 배포가 "성공" 이어도 사이트가 정말 바뀌었는지 확인한다(2026-11-29).
-      # ⚠️ 11-28 18:41Z 부터 7시간 넘게 배포는 매번 "Reported success!" 인데 사이트 데이터는 18:41 에 멈춰 있었다.
-      # Pages 배포 ID 가 커밋 sha 라서, main 이 그대로인 채 데이터만 바뀌면 모든 배포가 **같은 ID** 를 쓴다.
-      # 그 ID 의 배포가 GitHub 쪽에서 꼬이면 새 배포도 그 상태("성공")만 돌려받고, 위의 "멈춘 배포 정리" 는
-      # 지금 sha 를 일부러 건너뛰어 아무도 풀지 않았다.
-      # 3분 안에 사이트가 이번 데이터(또는 더 새 것)로 바뀌지 않으면 이 실행을 실패로 남긴다(메일 · 실행 목록).
-      # (끝난 배포는 취소가 안 된다 — 11-29 "Unable to cancel … as it's finished")
+      # ⚠️ GitHub Pages 가 같은 커밋 sha 의 재배포를 **가끔** 반영하지 않는다 — "Reported success!" 인데 사이트는
+      # 그대로(11-28 18:41Z 부터 7시간 넘게, 11-29 02:06Z). 데이터만 바뀐 배포는 main sha 가 같아 이 영향을 받는다.
+      # 버전을 바꿔 보려 했지만 막혀 있다(Pages 배포 API 직접 호출 → 404, 단계 env 로 GITHUB_SHA 덮어쓰기 → 무시).
+      # 앱은 data 브랜치 원본을 먼저 읽으므로(lib/feed.ts) 화면은 멀쩡하다 — 그래서 실패가 아니라 **경고**로 남긴다
+      # (실패로 두면 꼬인 동안 배포마다 메일이 온다). 원본까지 멈추면 스모크(smoke.yml)가 실패로 알린다.
       - name: 배포된 사이트 확인
         env:
           WANT: ${{ needs.build.outputs.data_at }}
@@ -204,12 +158,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           [ -n "$WANT" ] || { echo "빌드 데이터 시각 없음 — 건너뜀"; exit 0; }
-          for i in $(seq 1 12); do
+          # 경고만 남기므로 오래 기다리지 않는다(90초) — 기다리는 동안 다음 배포가 줄을 선다
+          for i in $(seq 1 6); do
             got=$(curl -fsS -H 'Cache-Control: no-cache' "$SITE/data/meta.json?t=$(date +%s%N)" | jq -r '.generatedAt // empty' || true)
             echo "사이트 ${got:-?} · 이번 빌드 $WANT"
             # ISO 시각은 글자 순서 = 시간 순서. 더 새 배포가 먼저 올라간 경우도 통과
             if [ -n "$got" ] && [[ ! "$got" < "$WANT" ]]; then echo "사이트 반영 확인"; exit 0; fi
             sleep 15
           done
-          echo "::error::배포는 성공이라는데 사이트 데이터가 ${got:-?} 그대로(이번 빌드 $WANT)"
-          exit 1
+          echo "::warning::배포는 성공이라는데 Pages 사본이 ${got:-?} 그대로(이번 빌드 $WANT) — GitHub 가 같은 sha 재배포를 무시한 것. 앱은 data 브랜치 원본을 쓴다"
+          echo "- ⚠️ Pages 사본 미반영: 사이트 ${got:-?} · 이번 빌드 $WANT" >> "$GITHUB_STEP_SUMMARY"

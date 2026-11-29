@@ -2091,3 +2091,8 @@ ESPN 표기(South Korea · Iran · United States)와 별칭으로 맞춘다. 못
 ### 2026-11-29 — Pages 배포 버전을 빌드마다 고유하게
 - 새 "배포된 사이트 확인" 이 바로 잡았다: 같은 sha(023ef63)의 **두 번째** 배포는 "성공" 인데 사이트가 첫 배포 데이터 그대로였고, 취소는 "finished" 400. 11-28 18:41Z 이후 GitHub Pages 는 끝난 배포와 같은 버전의 배포를 반영하지 않는다 — 데이터만 바뀐 배포는 main sha 가 같아 전부 버려졌다.
 - deploy 잡이 Pages 배포 API 를 직접 부르고 버전을 `sha-실행번호-시도` 로 준다(OIDC 토큰 + upload-pages-artifact 의 artifact_id). 실패하면 예전 deploy-pages 로 떨어진다. 사이트 확인 단계의 쓸모없는 취소는 뺐다.
+
+### 2026-11-29 — 배포 버전 우회 시도 정리
+- 같은 sha 재배포를 GitHub Pages 가 **가끔** 무시한다(02:06Z 무시, 02:21Z 반영 — 항상은 아니다).
+- 버전을 바꾸는 두 방법은 모두 막혀 있어 되돌렸다: Pages 배포 API 직접 호출(`POST /pages/deployments`) → 404, 단계 `env` 로 `GITHUB_SHA` 덮어쓰기 → deploy-pages 가 원래 sha 를 그대로 씀.
+- "배포된 사이트 확인" 은 실패 대신 **경고**(90초). 앱은 data 브랜치 원본을 먼저 읽으므로(#182) Pages 사본이 늦어도 화면은 최신이다. 원본까지 멈추면 스모크가 실패로 알린다.
