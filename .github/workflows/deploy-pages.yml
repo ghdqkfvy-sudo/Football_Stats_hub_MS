@@ -26,6 +26,7 @@ jobs:
     outputs:
       # 이번에 빌드한 데이터의 시각 — deploy 잡이 배포된 사이트가 정말 이 값으로 바뀌었는지 확인한다
       data_at: ${{ steps.meta.outputs.at }}
+      artifact_id: ${{ steps.artifact.outputs.artifact_id }}
     steps:
       - uses: actions/checkout@v4
 
@@ -73,7 +74,8 @@ jobs:
 
       - uses: actions/configure-pages@v5
 
-      - uses: actions/upload-pages-artifact@v3
+      - id: artifact
+        uses: actions/upload-pages-artifact@v3
         with:
           path: web/dist
 
@@ -82,7 +84,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url || steps.deployment2.outputs.page_url }}
+      url: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
     steps:
       # 멈춘 Pages 배포 정리 (2026-10-20) — 한 배포가 GitHub 쪽에서 updating_pages 로 멈추면
       # deploy-pages 가 10분 뒤 취소를 걸어도 서버에 "진행 중" 으로 남아, 뒤 배포가 전부
@@ -115,7 +117,39 @@ jobs:
       # 정상 배포는 8초 남짓이다. GitHub 쪽에서 updating_pages 로 멈춘 배포를 기본값(10분)만큼 기다리면
       # 그동안 뒤 배포가 전부 취소 · 실패해 라이브 스코어가 10~20분씩 멈췄다(2026-11-04 챔스 경기 중 25건 취소 · 6건 실패).
       # 2분이면 접고 다음 배포에 자리를 넘긴다.
+      # Pages 배포 — **빌드마다 고유한 버전**으로 API 를 직접 부른다(2026-11-29).
+      # ⚠️ deploy-pages 는 배포 버전 = 커밋 sha 다. 11-28 18:41Z 이후 GitHub Pages 는 이미 끝난 배포와
+      # 같은 sha 의 배포를 "성공" 이라 답하고 **반영하지 않는다**(11-29 02:06Z 확인: 같은 sha 두 번째 배포 →
+      # 사이트 그대로, 취소는 "finished" 400). 데이터만 바뀐 배포는 main sha 가 같아 전부 버려졌다.
+      # 버전을 "sha-실행번호-시도" 로 주면 매번 새 배포가 된다. 실패하면 아래 deploy-pages 로 떨어진다.
+      - id: direct
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+        run: |
+          [ -n "$ARTIFACT_ID" ] || { echo "artifact_id 없음"; exit 1; }
+          ver="${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          oidc=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -r '.value')
+          [ -n "$oidc" ] && [ "$oidc" != null ] || { echo "OIDC 토큰 없음"; exit 1; }
+          did=$(gh api -X POST "repos/$GH_REPO/pages/deployments" -F artifact_id="$ARTIFACT_ID" -f pages_build_version="$ver" -f oidc_token="$oidc" --jq '.id')
+          [ -n "$did" ] || { echo "배포를 만들지 못함"; exit 1; }
+          echo "배포 만듦: $did (버전 $ver)"
+          for i in $(seq 1 24); do
+            st=$(gh api "repos/$GH_REPO/pages/deployments/$did" --jq '.status' 2>/dev/null || true)
+            echo "상태: ${st:-?}"
+            case "$st" in
+              succeed) exit 0 ;;
+              deployment_failed|deployment_content_failed|deployment_cancelled|deployment_attempt_error|deployment_lost) exit 1 ;;
+            esac
+            sleep 5
+          done
+          echo "2분 안에 끝나지 않음 — 취소"; gh api -X POST "repos/$GH_REPO/pages/deployments/$did/cancel" || true
+          exit 1
+
       - id: deployment
+        if: steps.direct.outcome == 'failure'
         continue-on-error: true
         uses: actions/deploy-pages@v4
         with:
@@ -149,8 +183,8 @@ jobs:
       # Pages 배포 ID 가 커밋 sha 라서, main 이 그대로인 채 데이터만 바뀌면 모든 배포가 **같은 ID** 를 쓴다.
       # 그 ID 의 배포가 GitHub 쪽에서 꼬이면 새 배포도 그 상태("성공")만 돌려받고, 위의 "멈춘 배포 정리" 는
       # 지금 sha 를 일부러 건너뛰어 아무도 풀지 않았다.
-      # 3분 안에 사이트가 이번 데이터(또는 더 새 것)로 바뀌지 않으면: 그 sha 의 배포를 취소해 다음 배포가
-      # 새로 시작하게 하고, 이 실행을 실패로 남긴다(메일 · 실행 목록에서 바로 보인다).
+      # 3분 안에 사이트가 이번 데이터(또는 더 새 것)로 바뀌지 않으면 이 실행을 실패로 남긴다(메일 · 실행 목록).
+      # (끝난 배포는 취소가 안 된다 — 11-29 "Unable to cancel … as it's finished")
       - name: 배포된 사이트 확인
         env:
           WANT: ${{ needs.build.outputs.data_at }}
@@ -166,6 +200,5 @@ jobs:
             if [ -n "$got" ] && [[ ! "$got" < "$WANT" ]]; then echo "사이트 반영 확인"; exit 0; fi
             sleep 15
           done
-          echo "::error::배포는 성공이라는데 사이트 데이터가 ${got:-?} 그대로(이번 빌드 $WANT) — ${GITHUB_SHA:0:8} 배포를 취소해 다음 배포가 새로 시작하게 한다"
-          gh api -X POST "repos/$GH_REPO/pages/deployments/$GITHUB_SHA/cancel" || true
+          echo "::error::배포는 성공이라는데 사이트 데이터가 ${got:-?} 그대로(이번 빌드 $WANT)"
           exit 1
