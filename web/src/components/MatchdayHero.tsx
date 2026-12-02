@@ -192,8 +192,12 @@ export function MatchdayCard({ target, match, standingOf, hero = false, onSelect
           <span className="mdh__cn" data-v="full">{c.name}</span>
           <span className="mdh__cn" data-v="short">{mobileName(match.competition)}</span>
         </span>
-        {live && <em className="mdh__live">LIVE</em>}
-        <span className="mdh__ha" data-home={home || undefined}>{home ? 'HOME' : 'AWAY'}</span>
+        {/* LIVE · HOME/AWAY 를 한 묶음으로 — 따로 두고 여백(margin-right 52px)으로 띄우던 때는
+            HOME 배지가 그보다 넓어 폰에서 둘이 겹쳤다(2026-12-02) */}
+        <span className="mdh__tags">
+          {live && <em className="mdh__live">LIVE</em>}
+          <span className="mdh__ha" data-home={home || undefined}>{home ? 'HOME' : 'AWAY'}</span>
+        </span>
       </header>
 
       <div className="mdh__fx">

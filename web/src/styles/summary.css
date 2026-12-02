@@ -102,8 +102,9 @@ button.mdh__card:hover, button.mdh__card:focus-visible {
   color: #fff; background: var(--loss); padding: 2px 7px; border-radius: var(--r-xs);
   animation: pulse 1.7s ease-in-out infinite;
 }
+.mdh__tags { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .mdh__ha {
-  margin-left: auto; font-size: var(--fs-micro); font-weight: 800; letter-spacing: .07em;
+  font-size: var(--fs-micro); font-weight: 800; letter-spacing: .07em;
   padding: 3px 7px; border-radius: var(--r-xs); white-space: nowrap;
   color: var(--text-lo); border: 1px solid var(--line-2);
 }
@@ -600,8 +601,7 @@ i.ml__res:empty { width: 17px; height: 17px; }
     grid-column: 2; grid-row: 1; justify-self: center; gap: 9px;
     font-size: var(--fs-md); font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--text-hi);
   }
-  .mdh__card[data-hero] .mdh__live { grid-column: 3; grid-row: 1; justify-self: end; margin-right: 64px; }
-  .mdh__card[data-hero] .mdh__ha { grid-column: 3; grid-row: 1; justify-self: end; margin: 0; }
+  .mdh__card[data-hero] .mdh__tags { grid-column: 3; grid-row: 1; justify-self: end; margin: 0; }
   .mdh__card[data-hero] .mdh__top .mdh__cn[data-v='full'] { display: inline; }
   .mdh__card[data-hero] .mdh__top .mdh__cn[data-v='short'] { display: none; }
 }
@@ -626,8 +626,7 @@ i.ml__res:empty { width: 17px; height: 17px; }
     display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; row-gap: 10px; column-gap: 10px;
   }
   .mdh__card[data-hero] .mdh__badge { grid-column: 1; grid-row: 1; justify-self: start; min-width: 0; }
-  .mdh__card[data-hero] .mdh__live { grid-column: 2; grid-row: 1; justify-self: end; margin-right: 52px; }
-  .mdh__card[data-hero] .mdh__ha { grid-column: 2; grid-row: 1; margin: 0; }
+  .mdh__card[data-hero] .mdh__tags { grid-column: 2; grid-row: 1; justify-self: end; margin: 0; }
   .mdh__card[data-hero] .mdh__comp {
     grid-column: 1 / -1; grid-row: 2; justify-content: center; padding-top: 10px;
     border-top: 1px solid rgba(255,255,255,.08);
