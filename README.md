@@ -2096,3 +2096,7 @@ ESPN 표기(South Korea · Iran · United States)와 별칭으로 맞춘다. 못
 - 같은 sha 재배포를 GitHub Pages 가 **가끔** 무시한다(02:06Z 무시, 02:21Z 반영 — 항상은 아니다).
 - 버전을 바꾸는 두 방법은 모두 막혀 있어 되돌렸다: Pages 배포 API 직접 호출(`POST /pages/deployments`) → 404, 단계 `env` 로 `GITHUB_SHA` 덮어쓰기 → deploy-pages 가 원래 sha 를 그대로 씀.
 - "배포된 사이트 확인" 은 실패 대신 **경고**(90초). 앱은 data 브랜치 원본을 먼저 읽으므로(#182) Pages 사본이 늦어도 화면은 최신이다. 원본까지 멈추면 스모크가 실패로 알린다.
+
+### 2026-12-02 — 요약 히어로 LIVE · HOME 배지 겹침
+- 폰에서 다음 경기 큰 카드 머리줄의 LIVE 배지가 HOME/AWAY 배지 위에 겹쳤다. 둘을 같은 칸에 두고 LIVE 를 `margin-right: 52px` 로 띄웠는데 HOME 배지가 그보다 넓었다.
+- 두 배지를 `.mdh__tags` 한 묶음(간격 6px)으로 — 폭과 상관없이 나란히. 데스크톱(64px 여백)도 같은 방식.
