@@ -42,6 +42,7 @@ import { slimFeed } from './lib/slim.mjs';
 import { CUP_LEAGUES, assignRounds, cupEvent, daysToFetch } from './lib/cups.mjs';
 import { footballerIds, mergeIdMaps, needsLookup, pickSofascore, searchNames } from './lib/sofascore.mjs';
 import { lineupShape } from './lib/fmshape.mjs';
+import { fotmobJson } from './lib/fotmob.mjs';
 import { fillSeasonFromMatches, finishedFixtures, lineupRatings, pairFixture, pickSearchPlayer, ratingAt, recentRatings, searchTerms, seasonRating, squadRatings } from './lib/ratings.mjs';
 import { INJURY_KO, groupSuspensions, injuredMembers, injuryList, injuryRecord, matchInfo, matchInjured, nextMatchId, squadSize, suspendedFrom, upcomingMatchIds } from './lib/injuries.mjs';
 import { nationalFor, nationalLineup } from './lib/national.mjs';
@@ -83,7 +84,7 @@ const SEASON = seasonYear();
  * 만들어졌는지" 를 배포된 사이트에서 바로 확인할 수 있다. 기능을 바꿀 때마다
  * 올린다 — 코드는 올라갔는데 데이터가 아직 옛날 것인 상황을 구분하기 위함이다.
  */
-const CODE_VERSION = 'snap-39';
+const CODE_VERSION = 'snap-40';
 /* 스쿼드(선수 시즌 기록)에 쓰는 경기 수 — 시즌 전체. 예전 16경기는 시즌 초 경기가 잘려
    그 경기의 골·도움이 시즌 기록에서 빠졌다(비니시우스 8-26 소시에다드전 골, 2026-11-24) */
 const SQUAD_MATCHES = 40;
@@ -582,16 +583,10 @@ const rosterPhotoCache = new Map();
 
 /*
  * 부상 — FotMob 팀 API(비공식)의 스쿼드 injury. 2026-10-17 소스 비교에서 키·횟수 제한 없이
- * 9팀 모두 답한 유일한 곳이다(scripts/probe-injuries.mjs). 주소가 바뀐 적이 있어(/api/teams →
- * /api/data/teams) 응답이 이상하면 null — 그 회차는 지난 회차 값을 그대로 둔다.
+ * 9팀 모두 답한 유일한 곳이다(scripts/probe-injuries.mjs). 2026-12 부터 API 가 막혀 공개 페이지에서
+ * 같은 데이터를 읽는다(lib/fotmob.mjs). 응답이 이상하면 null — 그 회차는 지난 회차 값을 그대로 둔다.
  */
 const injuryStats = { ok: 0, failed: 0, matched: 0, unmatched: [], suspended: 0 };
-const FOTMOB_HEADERS = { accept: 'application/json', 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36' };
-async function fotmobJson(path) {
-  const res = await fetch(`https://www.fotmob.com/api/data/${path}`, { headers: FOTMOB_HEADERS, signal: AbortSignal.timeout(TIMEOUT_MS) });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
-}
 /**
  * 팀의 부상 선수 + 다음 경기 징계 결장자.
  * 징계는 다음 경기 상세(matchDetails)의 우리 팀 결장자 중 type=suspension (2026-10-17 점검으로 확인).

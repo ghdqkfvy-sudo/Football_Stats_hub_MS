@@ -2100,3 +2100,9 @@ ESPN 표기(South Korea · Iran · United States)와 별칭으로 맞춘다. 못
 ### 2026-12-02 — 요약 히어로 LIVE · HOME 배지 겹침
 - 폰에서 다음 경기 큰 카드 머리줄의 LIVE 배지가 HOME/AWAY 배지 위에 겹쳤다. 둘을 같은 칸에 두고 LIVE 를 `margin-right: 52px` 로 띄웠는데 HOME 배지가 그보다 넓었다.
 - 두 배지를 `.mdh__tags` 한 묶음(간격 6px)으로 — 폭과 상관없이 나란히. 데스크톱(64px 여백)도 같은 방식.
+
+### 2026-12-22 — FotMob API 차단: 공개 페이지에서 읽기
+- 12-01 부터 FotMob `/api/data/*` 가 서명 헤더(x-mas) 없이는 401, 12-15 부터는 봇 확인(Turnstile)이 붙어 403 `TURNSTILE_SILENT` 를 준다. 그동안 부상 · 징계 · 평점 · 오늘의 경기가 멈춰 있었다.
+- x-mas 를 붙여도 봇 확인 때문에 열리지 않는다. robots.txt 도 `/api/*` 를 막는다. 그래서 robots.txt 가 허용하는 팀 · 경기 · 선수 공개 페이지의 `__NEXT_DATA__`(같은 JSON)를 읽는다(`scripts/lib/fotmob.mjs`). 한 번에 하나씩 0.5초 간격, 거절(401 · 403 · 429)당하면 그 실행은 중단하고 지난 값을 둔다.
+- ⚠️ 페이지는 CDN 캐시다 — 경기 중 약 10분, 그 밖에는 최대 1시간. 라이브가 그만큼 늦을 수 있어 `updatedAt` 을 페이지가 만들어진 시각으로 적는다.
+- ⚠️ 선수 검색(search/suggest)은 대신할 페이지가 없다 — 새로 추가한 선수의 FotMob ID 는 `fotmob-ids.json` 에 직접 넣어야 평점이 나온다. `probe-*.mjs` 점검 스크립트는 아직 옛 API 를 부른다.
