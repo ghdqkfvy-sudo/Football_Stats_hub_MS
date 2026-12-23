@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   catchUpStats,
-  appearanceFrom, athleteRecent, eventLogItems, flattenStats,
+  appearanceFrom, athleteRecent, clubScheduleMeta, eventLogItems, flattenStats,
   scheduleMeta, seasonTotals, subInMinute,
 } from './athlete.mjs';
 
@@ -293,4 +293,19 @@ test('catchUpStats: ESPN 합계가 늦으면 최근 경기를 더하고, 따라�
   /* 새 선수 — ESPN 을 믿는다 */
   const d = [{ id: '2', stats: [line()], recent }];
   assert.equal(catchUpStats(d, [], now), 0);
+});
+
+test('clubScheduleMeta: 통합 일정이 비면 대회별 일정에서 채운다', async () => {
+  /* 2026-12-23 회귀: 바이에른 통합 일정이 0건이라 김민재 최근 경기에 날짜 · 상대가 없었다 */
+  const calls = [];
+  const get = async (url) => { calls.push(url); return url.includes('/ger.1/') ? SCHEDULE : { events: [] }; };
+  const meta = await clubScheduleMeta({ get, teamId: '132', leagues: ['ger.1', 'uefa.champions'] });
+  assert.equal(meta.get('401884791').date, '2026-09-13T15:30Z');
+  assert.equal(meta.get('401884791').competition, 'ger.1');
+  assert.equal(calls.length, 3);
+
+  /* 통합 일정이 멀쩡하면 더 부르지 않는다 */
+  calls.length = 0;
+  await clubScheduleMeta({ get: async (u) => { calls.push(u); return SCHEDULE; }, teamId: '132', leagues: ['ger.1'] });
+  assert.equal(calls.length, 1);
 });
