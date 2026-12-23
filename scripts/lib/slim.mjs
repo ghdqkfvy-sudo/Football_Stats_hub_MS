@@ -36,3 +36,14 @@ export function slimFeed(data) {
   if (!data || typeof data !== 'object' || !Array.isArray(data.events)) return data;
   return { ...data, events: data.events.map(slimEvent) };
 }
+
+/**
+ * 순위표에 쓸 경기만 — 정규시즌 표시가 있는 리그(MLS)는 그 밖의 **끝난** 경기(플레이오프 · MLS컵)를 뺀다.
+ * 앱은 우리 기록이 ESPN 집계보다 앞서면 표를 다시 계산하는데, 플레이오프 승점까지 더해
+ * 뉴잉글랜드가 34경기 58점이 아니라 40경기 70점으로 나왔다(2026-12-23).
+ */
+export function tableEvents(events) {
+  const regular = (ev) => /^regular season$/i.test(String(ev?.seasonType?.name ?? ''));
+  const done = (ev) => ev?.competitions?.[0]?.status?.type?.completed === true;
+  return (events ?? []).some(regular) ? events.filter((ev) => regular(ev) || !done(ev)) : (events ?? []);
+}

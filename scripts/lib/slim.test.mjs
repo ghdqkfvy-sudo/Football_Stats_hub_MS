@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { slimEvent, slimFeed } from './slim.mjs';
+import { slimEvent, slimFeed, tableEvents } from './slim.mjs';
 
 const ev = () => ({
   id: '1', date: '2026-11-08T20:00Z', links: [{ href: 'x' }],
@@ -49,4 +49,12 @@ test('slimEvent: 모양이 낯설어도 터지지 않는다', () => {
   assert.equal(slimEvent(null), null);
   assert.deepEqual(slimEvent({ id: '1' }), { id: '1' });
   assert.deepEqual(slimEvent({ competitions: [null, { competitors: [{}] }] }), { competitions: [null, { competitors: [{}] }] });
+});
+
+test('tableEvents: 정규시즌 표시가 있으면 플레이오프를 뺀다', () => {
+  const ev = (id, name, completed = true) => ({ id, seasonType: name ? { name } : undefined, competitions: [{ status: { type: { completed } } }] });
+  const mls = [ev(1, 'Regular Season'), ev(2, 'Western Conference Playoffs - Round One'), ev(3, 'MLS Cup'), ev(4, '2027 Sprint Season', false)];
+  assert.deepEqual(tableEvents(mls).map((e) => e.id), [1, 4]);
+  const epl = [ev(1, '2026-27 English Premier League'), ev(2)];
+  assert.equal(tableEvents(epl).length, 2);
 });

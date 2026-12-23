@@ -162,6 +162,27 @@ export const seasonStatsUrl = (lg, season, id) =>
 export const teamScheduleUrl = (teamId) =>
   `${SITE_WEB}/apis/site/v2/sports/soccer/all/teams/${teamId}/schedule`;
 
+export const leagueScheduleUrl = (lg, teamId) =>
+  `${SITE_WEB}/apis/site/v2/sports/soccer/${lg}/teams/${teamId}/schedule`;
+
+/**
+ * 팀의 경기 메타 — 통합(all) 일정에 끝난 경기가 하나도 없으면 대회별 일정에서 채운다.
+ *
+ * ⚠️ 2026-12-23: 바이에른 · LAFC · 미트윌란 · 베스테를로의 통합 일정이 0건으로 왔다. 날짜를 모르니
+ * 정렬이 안 돼 김민재 · 손흥민의 "최근 3경기" 가 상대 · 날짜 없는 **시즌 초 경기**였다.
+ * (팀 일정 수집의 teamSchedule 과 같은 대비책)
+ */
+export async function clubScheduleMeta({ get, teamId, leagues }) {
+  const all = scheduleMeta(await get(teamScheduleUrl(teamId)), teamId);
+  if ([...all.values()].some((m) => m.completed)) return all;
+  for (const lg of new Set((leagues ?? []).filter(Boolean))) {
+    for (const [id, m] of scheduleMeta(await get(leagueScheduleUrl(lg, teamId)), teamId)) {
+      all.set(id, { ...m, competition: lg });
+    }
+  }
+  return all;
+}
+
 /**
  * 그 선수가 **실제로 뛴** 최근 경기들 — 리그와 유럽대항전을 **합쳐서**.
  *

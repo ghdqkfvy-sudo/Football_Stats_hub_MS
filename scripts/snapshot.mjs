@@ -28,7 +28,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  athleteRecent, scheduleMeta, seasonStatsUrl, seasonTotals, teamScheduleUrl,
+  athleteRecent, clubScheduleMeta, scheduleMeta, seasonStatsUrl, seasonTotals,
   catchUpStats,
 } from './lib/athlete.mjs';
 import {
@@ -38,7 +38,7 @@ import {
 } from './lib/photos.mjs';
 import { mergeH2H, seriesGames } from './lib/h2h.mjs';
 import { fixSubMinutes, redCardMinutes, substitutionsFrom } from './lib/subs.mjs';
-import { slimFeed } from './lib/slim.mjs';
+import { slimFeed, tableEvents } from './lib/slim.mjs';
 import { CUP_LEAGUES, assignRounds, cupEvent, daysToFetch } from './lib/cups.mjs';
 import { footballerIds, mergeIdMaps, needsLookup, pickSofascore, searchNames } from './lib/sofascore.mjs';
 import { lineupShape } from './lib/fmshape.mjs';
@@ -56,12 +56,13 @@ const rankOfBest = (b) => rankOf(b?.kind);
  *  날짜·상대·스코어는 이 일정에서 온다)
  */
 const clubMetaCache = new Map();
-function clubMeta(clubId) {
-  const key = String(clubId ?? '');
-  if (!key || key === '0') return Promise.resolve(new Map());
+function clubMeta(clubId, leagues = []) {
+  const id = String(clubId ?? '');
+  if (!id || id === '0') return Promise.resolve(new Map());
+  const key = [id, ...leagues].join('|');
   const hit = clubMetaCache.get(key);
   if (hit) return hit;
-  const p = (async () => scheduleMeta(await get(teamScheduleUrl(key)), key))();
+  const p = clubScheduleMeta({ get, teamId: id, leagues });
   clubMetaCache.set(key, p);
   return p;
 }
@@ -84,7 +85,7 @@ const SEASON = seasonYear();
  * 만들어졌는지" 를 배포된 사이트에서 바로 확인할 수 있다. 기능을 바꿀 때마다
  * 올린다 — 코드는 올라갔는데 데이터가 아직 옛날 것인 상황을 구분하기 위함이다.
  */
-const CODE_VERSION = 'snap-40';
+const CODE_VERSION = 'snap-41';
 /* 스쿼드(선수 시즌 기록)에 쓰는 경기 수 — 시즌 전체. 예전 16경기는 시즌 초 경기가 잘려
    그 경기의 골·도움이 시즌 기록에서 빠졌다(비니시우스 8-26 소시에다드전 골, 2026-11-24) */
 const SQUAD_MATCHES = 40;
@@ -1183,6 +1184,9 @@ async function attachSofascore(list) {
  * FotMob 이 답하지 않으면 지난 회차 값을 그대로 둔다.
  */
 const FM_RETRY_MS = 7 * 86_400_000;
+/* 이름 검색이 틀렸거나 못 찾은 선수 — FotMob 소속팀 스쿼드에서 확인한 ID (2026-12-23).
+   이재성은 동명이인(충남아산 1988년생)에 이어져 평점이 비어 있었고, 사르는 FotMob 이름이 "Pape Sarr" 다 */
+const FM_ID_FIX = { 134103: '523749', 297337: '1107280' };
 let fmIdsP = null;
 const fotmobIds = () => (fmIdsP ??= readFile(join(OUT, 'fotmob-ids.json'), 'utf8').then((t) => JSON.parse(t)?.ids ?? {}).catch(() => ({})));
 async function prevRatings(fileName) {
@@ -1207,6 +1211,7 @@ async function attachFotmobRatings(players, fileName) {
   };
   for (const p of players) {
     const key = String(p.id);
+    if (FM_ID_FIX[key] && ids[key]?.fm !== FM_ID_FIX[key]) ids[key] = { fm: FM_ID_FIX[key], name: p.name, at: new Date().toISOString() };
     let e = ids[key];
     if (!e?.fm && !(e && Date.now() - Date.parse(e.at ?? '') < FM_RETRY_MS)) {
       let fm = null;
@@ -1898,11 +1903,12 @@ async function koreanPlayer(id, nameKo, carriedPhoto, fallbackLeague = '') {
    * 출전 여부·출전 시간·골·도움을 한 번에 준다(scripts/lib/athlete.mjs).
    */
   /* 리그 + 이번 시즌 뛴(또는 참가 중인) 유럽대항전 — 챔스·유로파 경기도 최근 경기에 들어간다 */
+  const recentLeagues = [league, ...stats.map((s) => s.competition).filter((c) => c.startsWith('uefa.'))];
   const recent = league
     ? await athleteRecent({
-      get, league, leagues: [league, ...stats.map((s) => s.competition).filter((c) => c.startsWith('uefa.'))],
+      get, league, leagues: recentLeagues,
       season: SEASON, athleteId: String(id),
-      meta: await clubMeta(clubId), take: 3,
+      meta: await clubMeta(clubId, recentLeagues), take: 3,
     })
     : [];
   if (league && !recent.length) note(`${nameKo}(${id}) 최근 경기`, 'eventlog 에서 출전 경기를 못 찾음');
@@ -2236,7 +2242,7 @@ async function main() {
     if (events.length && !full) {
       await save(`table-${lg}.json`, {
         league: lg,
-        events: events.map(slimEvent).filter(Boolean),
+        events: tableEvents(events).map(slimEvent).filter(Boolean),
         standings,
         teams: ids.length,
         fetchedAt: new Date().toISOString(),
@@ -2264,7 +2270,7 @@ async function main() {
          같은 buildTable 을 돌릴 수 있게 모양을 맞춰 둔다. */
       await save(`table-${lg}.json`, {
         league: lg,
-        events: events.map(slimEvent).filter(Boolean),
+        events: tableEvents(events).map(slimEvent).filter(Boolean),
         standings,
         teams: ids.length,
         fetchedAt: now,
