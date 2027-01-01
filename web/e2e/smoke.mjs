@@ -35,6 +35,30 @@ const EXPECT = {
 /* 헤드샷은 몇 장 깨질 수 있다(원본에 사진이 없는 선수). 그 이상은 사고다. */
 const MAX_BROKEN_PHOTO_RATIO = 0.15;
 
+/*
+ * 이달(KST)에 끝난 경기가 정말 없는가 — 새해 첫날처럼 달이 막 바뀌었거나 비시즌이면
+ * 앱은 "이 달에 끝난 경기가 없습니다" 를 보여 주는 게 맞다(2027-01-01 에 두 번 오탐).
+ * 데이터에 경기가 있는데 화면이 비었으면 여전히 사고다. 데이터를 못 읽으면 봐주지 않는다.
+ */
+async function noResultsThisMonth() {
+  const month = (d) => new Date(new Date(d).getTime() + 9 * 3600_000).toISOString().slice(0, 7);
+  const now = month(Date.now());
+  try {
+    for (const t of TEAMS) {
+      const res = await fetch(`${BASE}data/schedule-${t}.json`);
+      if (!res.ok) return false;
+      const { events } = await res.json();
+      if (!events?.length) return false;
+      if (events.some((e) => e.competitions?.[0]?.status?.type?.completed && month(e.date) === now)) return false;
+    }
+    return true;
+  } catch { return false; }
+}
+if (await noResultsThisMonth()) {
+  console.log('이달에 끝난 경기가 없다 — 경기 결과 칸은 안내 문구면 된다');
+  EXPECT.summary = EXPECT.summary.map((x) => (x[0] === '.ml > *' ? ['.ml > *, #sum-results .empty', 1, x[2]] : x));
+}
+
 const problems = [];
 const note = (where, what) => { problems.push({ where, what }); console.log(`  ✗ ${where}: ${what}`); };
 
@@ -44,6 +68,22 @@ async function checkView(page, where, kind) {
   const errs = page.__errs.splice(0);
   for (const e of errs) note(where, `런타임 오류 — ${e}`);
 
+  /* 배포된 사이트는 외부 응답이 한순간 비거나 사진 서버가 끊길 수 있다 — 새로 열어 한 번 더 보고,
+     그래도 그대로인 것만 사고로 친다(2026-12: 순위표 0/5 · 위키 사진 1장으로 실패 메일이 왔다) */
+  let found = await inspect(page, kind);
+  if (found.length) {
+    console.log(`  … ${where}: ${found.join(' · ')} — 다시 열어 확인`);
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForTimeout(3000);
+    found = await inspect(page, kind);
+    for (const e of page.__errs.splice(0)) note(where, `런타임 오류 — ${e}`);
+  }
+  for (const what of found) note(where, what);
+}
+
+/** 지금 화면의 문제 목록 */
+async function inspect(page, kind) {
+  const found = [];
   const r = await page.evaluate(({ expect }) => {
     const out = { missing: [], overflow: document.documentElement.scrollWidth - innerWidth };
     for (const [sel, min, label] of expect) {
@@ -57,9 +97,9 @@ async function checkView(page, where, kind) {
     return out;
   }, { expect: EXPECT[kind] ?? [] });
 
-  if (r.overflow > 1) note(where, `가로 넘침 ${r.overflow}px`);
-  for (const m of r.missing) note(where, `비어 있음 — ${m}`);
-  if (r.errorBox) note(where, '오류 화면(ErrorBoundary)');
+  if (r.overflow > 1) found.push(`가로 넘침 ${r.overflow}px`);
+  for (const m of r.missing) found.push(`비어 있음 — ${m}`);
+  if (r.errorBox) found.push('오류 화면(ErrorBoundary)');
 
   /* 사진은 게으른 로딩이라 화면 밖 것은 아직 안 받았다 — 주소를 직접 불러 본다 */
   if (r.photos.length || r.failed.length) {
@@ -83,9 +123,10 @@ async function checkView(page, where, kind) {
     if (ratio > MAX_BROKEN_PHOTO_RATIO) {
       const hosts = {};
       for (const u of broken) { const h = new URL(u, BASE).host; hosts[h] = (hosts[h] ?? 0) + 1; }
-      note(where, `헤드샷 ${broken.length}/${total}장 깨짐 — ${Object.entries(hosts).map(([h, n]) => `${h} ${n}`).join(', ')}`);
+      found.push(`헤드샷 ${broken.length}/${total}장 깨짐 — ${Object.entries(hosts).map(([h, n]) => `${h} ${n}`).join(', ')}`);
     }
   }
+  return found;
 }
 
 for (const [label, viewport, mobile] of [['데스크톱', { width: 1440, height: 900 }, false], ['폰', { width: 390, height: 844 }, true]]) {

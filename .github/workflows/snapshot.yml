@@ -88,7 +88,7 @@ jobs:
               gh run cancel "$id" || true
             done
           done
-          gh workflow run deploy-pages.yml --ref main
+          scripts/dispatch-deploy.sh
 
       # 오늘의 경기 — 킥오프 75분 전 ~ 150분 뒤의 대상 팀 경기마다 라이브 수집을 띄운다(이미 도는 경기는 건너뜀)
       - name: 라이브 경기 수집 띄우기

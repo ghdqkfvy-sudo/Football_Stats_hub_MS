@@ -89,4 +89,4 @@ jobs:
               gh run cancel "$id" || true
             done
           done
-          gh workflow run deploy-pages.yml --ref main
+          scripts/dispatch-deploy.sh
